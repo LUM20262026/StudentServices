@@ -1872,14 +1872,21 @@ window.LOTUS_CONFIG = {
     }
   }
 
+  /* ثلاث مراحل بس: استلام → جاري المراجعة → انتهاء
+     'finishing' كانت مرحلة قديمة، وبتتعامل كـ progress عشان الطلبات القديمة ماتبانش راجعة لورا */
+  function normalizeStatus(status) {
+    if (status === 'finishing') return 'progress';
+    if (status === 'progress' || status === 'done') return status;
+    return 'new';
+  }
+
   function statusInfo(status) {
+    var key = normalizeStatus(status);
     var out;
-    switch (status) {
-      case 'progress': out = { key: 'progress', label: 'جاري', full: 'جاري مراجعة الطلب', chip: 'chip-progress' }; break;
-      case 'finishing': out = { key: 'finishing', label: 'جاري الانتهاء', full: 'جاري الانتهاء', chip: 'chip-finishing' }; break;
-      case 'done': out = { key: 'done', label: 'تم', full: 'جاهز للاستلام', chip: 'chip-done' }; break;
-      default: out = { key: 'new', label: 'جديد', full: 'تم استلام الطلب', chip: 'chip-new' };
-    }
+    if (key === 'progress') out = { key: 'progress', label: 'مراجعة', full: 'جاري مراجعة الطلب', chip: 'chip-progress' };
+    else if (key === 'done') out = { key: 'done', label: 'انتهاء', full: 'انتهاء — جاهز للاستلام', chip: 'chip-done' };
+    else out = { key: 'new', label: 'استلام', full: 'تم استلام الطلب', chip: 'chip-new' };
+    if (status === 'finishing') out.legacy = 'finishing';
     if (STATUS_LABELS[out.key]) {
       out.full = STATUS_LABELS[out.key];
       out.label = STATUS_LABELS[out.key];
@@ -1887,7 +1894,7 @@ window.LOTUS_CONFIG = {
     return out;
   }
 
-  var STATUS_ORDER = ['new', 'progress', 'finishing', 'done'];
+  var STATUS_ORDER = ['new', 'progress', 'done'];
 
   window.Lotus = {
     cfg: CFG,
@@ -1910,6 +1917,7 @@ window.LOTUS_CONFIG = {
     escape: escapeHtml,
     toast: toast,
     status: statusInfo,
+    normalizeStatus: normalizeStatus,
     setStatusLabels: setStatusLabels,
     STATUS_ORDER: STATUS_ORDER
   };
@@ -2471,7 +2479,7 @@ window.LOTUS_CONFIG = {
   }
 
   function stageIndex(status) {
-    var i = L.STATUS_ORDER.indexOf(status);
+    var i = L.STATUS_ORDER.indexOf(L.normalizeStatus(status));
     return i < 0 ? 0 : i;
   }
 
@@ -2496,24 +2504,25 @@ window.LOTUS_CONFIG = {
       }).join('') + '</div>';
     }
 
+    var TOTAL_STEPS = 3;
     var segments = '';
-    for (var i = 0; i < 4; i++) {
+    for (var i = 0; i < TOTAL_STEPS; i++) {
       var cls = '';
       if (i < idx) cls = 'on';
       else if (i === idx) cls = 'on current';
       segments += '<i class="' + cls + '"></i>';
     }
 
-    var remaining = 4 - (idx + 1);
-    var stepText = request.status === 'done'
+    var remaining = TOTAL_STEPS - (idx + 1);
+    var stepText = L.normalizeStatus(request.status) === 'done'
       ? 'الطلب <b>جاهز</b> — استلمه من شئون الطلاب'
-      : 'الخطوة <b>' + (idx + 1) + ' من 4</b> — ' +
-        (remaining === 0 ? 'باقي خطوة الاستلام' : remaining === 1 ? 'باقي خطوة واحدة' : 'باقي ' + remaining + ' خطوات');
+      : 'الخطوة <b>' + (idx + 1) + ' من 3</b> — ' +
+        (remaining === 0 ? 'باقي خطوة الاستلام' : 'باقي خطوة واحدة');
 
+    var stKey = L.normalizeStatus(request.status);
     var noteText = '';
-    if (request.status === 'done') noteText = 'معاك الكارنيه';
-    else if (request.status === 'finishing') noteText = (stages.finishing && stages.finishing.note) || 'الورق في الختم';
-    else if (request.status === 'progress') noteText = 'مراجعة البيانات';
+    if (stKey === 'done') noteText = 'معاك الكارنيه';
+    else if (stKey === 'progress') noteText = (stages.review && stages.review.note) || (stages.finishing && stages.finishing.note) || 'مراجعة البيانات';
     else noteText = 'تم تسجيل الطلب';
 
     var html = '';
@@ -2557,13 +2566,8 @@ window.LOTUS_CONFIG = {
       },
       {
         title: L.status('progress').full,
-        sub: 'مراجعة البيانات',
-        at: stages.review && stages.review.at
-      },
-      {
-        title: L.status('finishing').full,
-        sub: (stages.finishing && stages.finishing.note) || 'الطلب تحت التنفيذ',
-        at: stages.finishing && stages.finishing.at
+        sub: (stages.review && stages.review.note) || (stages.finishing && stages.finishing.note) || 'مراجعة البيانات',
+        at: (stages.review && stages.review.at) || (stages.finishing && stages.finishing.at)
       },
       {
         title: L.status('done').full,
@@ -2609,6 +2613,10 @@ window.LOTUS_CONFIG = {
     try { return new URLSearchParams(location.search); } catch (e) { return { get: function () { return null; } }; }
   }
 
+  function stripQuery() {
+    try { history.replaceState(null, '', location.pathname); } catch (e) {}
+  }
+
   function trackUrl() {
     var base = location.origin && location.origin !== 'null'
       ? location.origin + location.pathname
@@ -2630,10 +2638,7 @@ window.LOTUS_CONFIG = {
 
   function setOfficeSession(on) {
     state.office = !!on;
-    try {
-      if (on) sessionStorage.setItem('lotus.office', '1');
-      else sessionStorage.removeItem('lotus.office');
-    } catch (e) {}
+    try { sessionStorage.setItem('lotus.office', on ? '1' : '0'); } catch (e) {}
     var back = el('backToServicesBtn');
     if (back) back.style.display = state.office ? '' : 'none';
     applyMode();
@@ -2784,6 +2789,9 @@ window.LOTUS_CONFIG = {
   }
 
   function doLogout() {
+    /* خروج = نهاية جلسة المكتب: الخدمات مش تفتح تاني إلا بمسح جديد */
+    setOfficeSession(false);
+    try { history.replaceState(null, '', trackUrl()); } catch (e) {}
     stopRequestsListener();
     clearSession();
     state.code = '';
@@ -2843,6 +2851,7 @@ window.LOTUS_CONFIG = {
         setOfficeSession(false);
       } else if (scan && (!wanted || scan === wanted)) {
         setOfficeSession(true);
+        stripQuery();
       } else if (scan && wanted && scan !== wanted) {
         setOfficeSession(false);
         L.toast('الباركود ده مش شغال — امسح باركود شئون الطلاب تاني', 'error');
