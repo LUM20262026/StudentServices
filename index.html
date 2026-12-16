@@ -1392,12 +1392,71 @@ body.student {
 .btn-install { flex-direction: row; }
 .btn-install svg { width: 17px; height: 17px; flex: none; }
 
+
+/* صفحة الطالب داكنة افتراضيًا من أول لحظة، حتى لو الجافاسكريبت اتأخر */
+html:not([data-theme]) {
+  --brand-tint: #14312A;
+  --brand-tint-2: #10241F;
+
+  --bg: #0B1512;
+  --surface: #12201C;
+  --surface-2: #16261F;
+  --surface-3: #182B24;
+  --line: #22332E;
+  --line-strong: #2C403A;
+
+  --ink: #E9F2EF;
+  --ink-2: #B9CBC5;
+  --muted: #8AA09A;
+
+  --gold: #D6A648;
+  --gold-bg: #2E2716;
+  --blue: #6FA8D0;
+  --blue-bg: #14252F;
+  --purple: #B79BE0;
+  --purple-bg: #221A31;
+  --green-ok: #4DBE93;
+  --green-ok-bg: #12312A;
+  --danger: #E08080;
+  --danger-bg: #2E1A1A;
+
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, .4);
+  --shadow-sm: 0 2px 10px rgba(0, 0, 0, .35);
+  --shadow: 0 12px 30px rgba(0, 0, 0, .45);
+  --shadow-lg: 0 20px 50px rgba(0, 0, 0, .55);
+  --ring: 0 0 0 4px rgba(77, 190, 147, .18);
+
+  --header-grad: linear-gradient(135deg, #0C2E28 0%, #0A2620 60%, #071C17 100%);
+}
+
+/* ---------- لوحة المفاتيح مفتوحة على الموبايل: نختصر الهيرو ونسيب الخانة والزرار ظاهرين ---------- */
+body.kbd-open #view-login { overflow-y: auto; }
+body.kbd-open .login-hero { padding-top: 6px; padding-bottom: 4px; }
+body.kbd-open .login-badge { width: 44px; height: 44px; margin-bottom: 6px; }
+body.kbd-open .login-badge img { width: 26px; height: 32px; }
+body.kbd-open .login-title { font-size: 19px; }
+body.kbd-open .login-sub { font-size: 12px; margin-top: 2px; }
+body.kbd-open .login-tag { display: none; }
+body.kbd-open .login-sheet { padding-top: 14px; box-shadow: none; }
+body.kbd-open .login-sheet .lead { margin: 4px 0 10px; font-size: 12.5px; }
+body.kbd-open .login-sheet h1 { font-size: 17px; }
+body.kbd-open .code-shell { margin-top: 2px; }
+body.kbd-open .code-input { height: 56px; font-size: 24px; }
+body.kbd-open .btn-login { height: 48px; }
+body.kbd-open .login-foot { display: none; }
+
 </style>
 <script>
+  /* الوضع الافتراضي لصفحة الطالب: داكن — وبعد أول اختيار بنحترم اختياره على الجهاز */
+  window.LOTUS_DEFAULT_THEME = 'dark';
   try {
     var saved = localStorage.getItem('lotus.theme');
-    if (saved) document.documentElement.setAttribute('data-theme', saved);
-  } catch (e) {}
+    var initial = saved === 'light' || saved === 'dark' ? saved : window.LOTUS_DEFAULT_THEME;
+    document.documentElement.setAttribute('data-theme', initial);
+    document.documentElement.style.colorScheme = initial;
+  } catch (e) {
+    document.documentElement.setAttribute('data-theme', window.LOTUS_DEFAULT_THEME);
+  }
 </script>
 </head>
 <body class="student">
@@ -1636,8 +1695,12 @@ window.LOTUS_CONFIG = {
   /* ---------- الوضع الداكن ---------- */
   var THEME_KEY = 'lotus.theme';
 
+  function defaultTheme() {
+    return window.LOTUS_DEFAULT_THEME === 'dark' ? 'dark' : 'light';
+  }
+
   function readTheme() {
-    try { return localStorage.getItem(THEME_KEY) || 'light'; } catch (e) { return 'light'; }
+    try { return localStorage.getItem(THEME_KEY) || defaultTheme(); } catch (e) { return defaultTheme(); }
   }
   function applyTheme(theme) {
     document.documentElement.setAttribute('data-theme', theme === 'dark' ? 'dark' : 'light');
@@ -2293,6 +2356,9 @@ window.LOTUS_CONFIG = {
       btn.disabled = false;
       btn.textContent = 'إرسال الطلب';
       L.toast('تم إرسال الطلب — تقدر تتابعه بكودك من «متابعة الطلب»');
+      /* جلسة المكتب بتنتهي بالإرسال: الخدمات مش هتفتح تاني غير بمسح باركود جديد */
+      setOfficeSession(false);
+      try { history.replaceState(null, '', trackUrl()); } catch (e) {}
       el('trackCode').value = state.code;
       openTrack(true);
     }).catch(function (error) {
@@ -2603,6 +2669,41 @@ window.LOTUS_CONFIG = {
     });
   }
 
+  /* ---------- لوحة المفاتيح على الموبايل ---------- */
+  function initKeyboardLayout() {
+    var vv = window.visualViewport;
+    var baseH = window.innerHeight;
+
+    function apply() {
+      var h = vv ? vv.height : window.innerHeight;
+      var shrunk = h < baseH - 120 || h < 480;
+      document.body.classList.toggle('kbd-open', shrunk);
+    }
+
+    if (vv) {
+      vv.addEventListener('resize', apply);
+      vv.addEventListener('scroll', apply);
+    }
+    window.addEventListener('resize', function () {
+      if (!vv || !document.body.classList.contains('kbd-open')) baseH = window.innerHeight;
+      apply();
+    });
+
+    var input = el('codeInput');
+    if (input) {
+      input.addEventListener('focus', function () {
+        setTimeout(function () {
+          apply();
+          var shell = el('codeShell');
+          if (shell && shell.scrollIntoView) shell.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        }, 260);
+      });
+      input.addEventListener('blur', function () {
+        setTimeout(function () { document.body.classList.remove('kbd-open'); }, 120);
+      });
+    }
+  }
+
   /* ---------- نبضة إطار الكود ---------- */
   function reducedMotion() {
     return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -2730,6 +2831,7 @@ window.LOTUS_CONFIG = {
     el('trackCode').addEventListener('focus', function () { try { this.select(); } catch (e) {} });
 
     initInstall();
+    initKeyboardLayout();
 
     loadConfig().then(function () {
       var p = params();
