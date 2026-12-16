@@ -1830,8 +1830,10 @@ window.LOTUS_CONFIG = {
 
   function studentSubtitle(faculty, level) {
     var parts = [];
-    if (faculty) parts.push('كلية ' + faculty);
-    if (level) parts.push(level);
+    var f = String(faculty || '').trim();
+    if (f) parts.push(/^كلية/.test(f) ? f : 'كلية ' + f);
+    var l = String(level || '').trim();
+    if (l) parts.push(l);
     return parts.join(' — ');
   }
 
@@ -2020,14 +2022,21 @@ window.LOTUS_CONFIG = {
 
   /* الطالب بيدخل كوده بس — مفيش قراءة لأي سجل طالب من قاعدة البيانات.
      الكلية والفرقة بنستنتجهم من الكود نفسه، والاسم بيكتبه الطالب في الفورم. */
+  /* السجل الحقيقي للطالب من قايمة الطلاب — بالكود بالظبط. مفيش أي كاش ولا اسم محفوظ. */
   function loadStudent(code) {
-    var savedName = '';
-    try { savedName = localStorage.getItem('lotus.name.' + code) || ''; } catch (e) {}
-    return Promise.resolve({
-      code: code,
-      name: savedName,
-      faculty: L.code.faculty(code),
-      level: L.code.level(code)
+    return L.ref('public/students/' + code).once('value').then(function (snap) {
+      var data = snap.val();
+      if (!data) return { missing: true };
+      var rec = typeof data === 'string' ? { name: data } : data;
+      return {
+        code: code,
+        name: String(rec.name || '').trim(),
+        faculty: String(rec.faculty || '').trim() || L.code.faculty(code),
+        level: String(rec.level || '').trim() || L.code.level(code)
+      };
+    }).catch(function (err) {
+      var c = (err && err.code) || '';
+      return { denied: c === 'PERMISSION_DENIED' || c === 'permission-denied' };
     });
   }
 
@@ -2111,7 +2120,8 @@ window.LOTUS_CONFIG = {
   function renderForm(service) {
     var st = state.student || {};
     el('formTitle').textContent = service.name || '';
-    el('formSub').textContent = (st.name ? st.name + ' — ' : '') + 'كود ' + (st.code || '');
+    el('formSub').textContent = (st.name ? st.name + ' — ' : '') + 'كود ' + (st.code || '') +
+      (st.faculty ? ' — ' + L.code.subtitle(st.faculty, st.level) : '');
     el('formNote').textContent = service.note ||
       ('الطلب يروح لـ' + (service.office ? ' ' + service.office : ' مكتب شئون الطلاب') + ' — وتقدر تتابعه بكودك');
 
@@ -2121,8 +2131,9 @@ window.LOTUS_CONFIG = {
     /* خانة الاسم — بتظهر دايمًا أول خانة */
     html += '<div class="field">' +
       '<label class="field-label" for="f_name">الاسم</label>' +
-      '<input class="input" id="f_name" name="__name" value="' + L.escape(st.name || '') +
-        '" placeholder="اكتب اسمك بالكامل زي الكارنيه" required>' +
+      '<input class="input" id="f_name" value="' + L.escape(st.name || '') + '" readonly>' +
+      '<div class="field-hint">الاسم من سجل الجامعة بكود ' + L.escape(st.code || '') +
+        (st.faculty ? ' — ' + L.escape(L.code.subtitle(st.faculty, st.level)) : '') + '</div>' +
       '</div>' +
       '<div class="field">' +
         '<label class="field-label" for="f_whatsapp">رقم واتساب<span class="req">*</span></label>' +
@@ -2357,7 +2368,6 @@ window.LOTUS_CONFIG = {
         throw err;
       });
     }).then(function (res) {
-      try { localStorage.setItem('lotus.name.' + res.code, res.name); } catch (e) {}
       var rid = res.rid;
       state.lastTrack = res.tok;
       state.submittedId = rid;
@@ -2751,6 +2761,15 @@ window.LOTUS_CONFIG = {
     Promise.all([loadConfig(), loadStudent(code)]).then(function (results) {
       var config = results[0];
       var student = results[1];
+
+      if (student && student.denied) {
+        setCodeError(true);
+        throw new Error('مش قادرين نقرا سجل الطالب دلوقتي — كلّم شئون الطلاب (قواعد قاعدة البيانات)');
+      }
+      if (!student || student.missing) {
+        setCodeError(true);
+        throw new Error('الكود غير موجود في قايمة طلاب الجامعة — راجع الكود مع شئون الطلاب');
+      }
 
       if (config.accepting === false && config.holidayMessage) {
         L.toast(config.holidayMessage);
