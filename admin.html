@@ -6800,11 +6800,11 @@ window.LOTUS_SEED = {
                   STATUS_SHORT[k] + '</button>';
               }).join('') +
             '</div>' +
-            '<button class="btn btn-soft" type="button" data-open="' + esc(r.id) + '" title="تعديل" aria-label="تعديل" style="height:30px;font-size:11px;padding:0 8px">' + L.icon('pencil') + '</button>' +
-            (isArchived(r)
+            (state.isOwner ? '<button class="btn btn-soft" type="button" data-open="' + esc(r.id) + '" title="تعديل" aria-label="تعديل" style="height:30px;font-size:11px;padding:0 8px">' + L.icon('pencil') + '</button>' : '') +
+            (isArchived(r) && state.isOwner
               ? '<button class="btn btn-ghost" type="button" data-restore="' + esc(r.id) + '" title="استرجاع" aria-label="استرجاع" style="height:30px;font-size:11px;padding:0 8px">' + L.icon('refresh') + '</button>'
               : '') +
-            '<button class="btn btn-ghost" type="button" data-del="' + esc(r.id) + '" title="حذف" aria-label="حذف" style="height:30px;font-size:11px;padding:0 8px;color:#B3261E">' + L.icon('trash') + '</button>' +
+            (state.isOwner ? '<button class="btn btn-ghost" type="button" data-del="' + esc(r.id) + '" title="حذف" aria-label="حذف" style="height:30px;font-size:11px;padding:0 8px;color:#B3261E">' + L.icon('trash') + '</button>' : '') +
           '</div></td>' +
         '</tr>';
       }).join('');
@@ -6989,7 +6989,7 @@ window.LOTUS_SEED = {
             '<input class="input" id="reqNote" placeholder="مثال: الورق في الختم" value="' +
               escapeAttr((r.stages && ((r.stages.review && r.stages.review.note) || (r.stages.finishing && r.stages.finishing.note))) || '') + '"></div>' +
         '</div>',
-      footer: '<button class="btn btn-ghost" type="button" data-delete style="color:#B3261E;margin-inline-end:auto">حذف الطلب</button>' +
+      footer: (state.isOwner ? '<button class="btn btn-ghost" type="button" data-delete style="color:#B3261E;margin-inline-end:auto">حذف الطلب</button>' : '') +
               '<button class="btn btn-ghost" type="button" data-cancel>إلغاء</button>' +
               '<button class="btn" type="button" data-save>حفظ التغييرات</button>'
     });
@@ -7003,7 +7003,8 @@ window.LOTUS_SEED = {
     });
 
     modal.foot.querySelector('[data-cancel]').addEventListener('click', modal.close);
-    modal.foot.querySelector('[data-delete]').addEventListener('click', function () {
+    var delBtn = modal.foot.querySelector('[data-delete]');
+    if (delBtn) delBtn.addEventListener('click', function () {
       modal.close();
       confirmDeleteRequest(r.id);
     });
@@ -7129,6 +7130,21 @@ window.LOTUS_SEED = {
     var now = Date.now();
     var status = opts.status;
 
+    /* تعديل بيانات الطلب (اسم/واتساب/مدة) للأدمن الرئيسي بس */
+    if (!state.isOwner) {
+      var fieldsChanged =
+        String(opts.name || '') !== String(request.name || '') ||
+        String(opts.whatsapp || '') !== String(request.whatsapp || '') ||
+        String(opts.duration || '') !== String(request.duration || '') ||
+        (parseInt(opts.durationDays, 10) || 1) !== (parseInt(request.durationDays, 10) || 1);
+      if (fieldsChanged) {
+        L.toast('تعديل بيانات الطلب مسموح للأدمن الرئيسي بس — تقدر تغيّر الحالة للأمام', 'error');
+        var fBtn = modal && modal.foot ? modal.foot.querySelector('[data-save]') : null;
+        if (fBtn) fBtn.disabled = false;
+        return;
+      }
+    }
+
     /* الموظف مينفعش يرجّع الحالة لوراء — الرجوع للأدمن الرئيسي بس */
     if (status && request.status && status !== request.status && isRollback(request.status, status) && !canRollback()) {
       L.toast('الرجوع لحالة سابقة مسموح للأدمن الرئيسي بس — الموظف بيقدّم الطلب للأمام فقط', 'error');
@@ -7253,6 +7269,10 @@ window.LOTUS_SEED = {
   }
 
   function confirmDeleteRequest(id) {
+    if (!state.isOwner) {
+      L.toast('حذف الطلبات مسموح للأدمن الرئيسي بس', 'error');
+      return;
+    }
     var r = state.requests[id];
     if (!r) return;
 
@@ -7286,6 +7306,10 @@ window.LOTUS_SEED = {
   }
 
   function restoreRequest(id) {
+    if (!state.isOwner) {
+      L.toast('استرجاع الطلبات مسموح للأدمن الرئيسي بس', 'error');
+      return;
+    }
     var r = state.requests[id];
     if (!r) return;
     var updates = {};
