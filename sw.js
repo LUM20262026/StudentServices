@@ -1,6 +1,6 @@
 /* Service worker — خدمات الطلاب، جامعة اللوتس
    بيخلي التطبيق قابل للتثبيت ويفتح من الشاشة الرئيسية، وبيشيل نفسه من طريق Firebase. */
-var CACHE = 'lotus-students-v1';
+var CACHE = 'lotus-students-v2';
 var SHELL = [
   './',
   './index.html',
